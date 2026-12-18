@@ -1,0 +1,13 @@
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/station.py
+!/policy.py
+!/experiment.py
+!/candidates.py
+!/test_public.py
+!/prompt.txt
+!/candidates.json
+!/synthetic.csv
+!/LICENSE
