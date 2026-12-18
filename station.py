@@ -28,6 +28,7 @@ class Month:
             until[j] = b
             for t, kind in [(a, 1), (b, 0)]:
                 self.events[int(t // 900)].append((t, kind, j, i))
+        # At equal timestamps, departures (0) free chargers before arrivals (1).
         for e in self.events:
             e.sort()
 
@@ -50,6 +51,7 @@ class Env:
             self.ids[j] = i
             self.p[j] = 0 if cmd is None else cmd[j]
             if cmd is not None:
+                # A preset affects the policy update only if a vehicle arrives.
                 mask[15 + j] = 1
                 self.nextcar[j] = True
             return 0.0
@@ -60,7 +62,7 @@ class Env:
         return self.rem[i]
 
     def obs(self, k):
-        # 同时刻先释放再接入，策略看不到尚未发生的区间内事件。
+        # Only events at the dispatch boundary are visible to the policy.
         t = k * 900
         self.nextcar[:] = False
         for e in self.m.events[k]:
@@ -87,7 +89,8 @@ class Env:
         return v, s
 
     def advance(self, a, b, d):
-        # 两个外部事件之间只会充满降功率，左端为本段瞬时峰。积分按剩余电量精确截断。
+        # Between events, power can only fall as vehicles reach their targets.
+        # The left endpoint therefore gives the instantaneous peak.
         if b <= a:
             return
         total = self.p.sum()
@@ -106,7 +109,7 @@ class Env:
         self.p[ix[self.rem[sid] < 1e-9]] = 0
 
     def step(self, k, z, full=False):
-        # 预算按可充桩数映射；逐车权重分配时迭代释放超过120 kW的部分。
+        # The 29 actions encode one budget, 14 allocation logits and 14 presets.
         d = k // 96
         t = k * 900
         end = t + 900
@@ -124,6 +127,7 @@ class Env:
         if self.count:
             self.used += 1
             self.sat += int(self.budget >= self.count * 120 * 0.99)
+        # Cap saturated chargers and redistribute the balance among the rest.
         while len(idx):
             w = np.exp(np.clip(z[1:15][idx], -30, 30))
             p = left * w / w.sum()
@@ -143,7 +147,7 @@ class Env:
             cur = e[0]
             gap += self.event(e, self.cmd, mask)
         self.advance(cur, end, d)
-        # 恰好在边界离站的欠充归前一步，实际释放由下一次观测执行。
+        # Count departures at the interval end here, then free chargers in obs().
         for e in self.m.events[k + 1]:
             if e[0] == end and not e[1]:
                 gap += self.rem[e[3]]

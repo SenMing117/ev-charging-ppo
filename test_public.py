@@ -11,6 +11,7 @@ class Checks(unittest.TestCase):
         m = load(Path(__file__).with_name("synthetic.csv"), [], False)
         scores, _, _ = run(m, None, None)
         self.assertAlmostEqual(scores["peak"], 240.0)
+        # At 95% efficiency, the two short sessions receive at most 114 kW each.
         self.assertAlmostEqual(
             scores["gap"], (12 - 114 * 340 / 3600) + (11 - 114 * 300 / 3600)
         )
@@ -22,6 +23,7 @@ class Checks(unittest.TestCase):
 
     def test_reference(self):
         v = np.zeros((14, 4))
+        # Delivering 28.5 kWh in half an hour requires 60 kW at the charger.
         v[0] = [1, 28.5 / 120, 0.5, 0]
         s = np.zeros(7)
         s[4] = 1 / 14

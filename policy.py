@@ -45,7 +45,7 @@ class Policy(nn.Module):
         self.ls = nn.Parameter(torch.full((29,), -0.5))
 
     def forward(self, x):
-        # 共享车辆编码器融合站级信息，所有空桩也能感知当日峰值与需求。
+        # Each charger sees pooled station context, even when it is empty.
         v = self.v(x[:, :112].reshape(-1, 14, 8))
         s = self.s(x[:, 112:])
         g = self.g(torch.cat([s, v.mean(1), v.amax(1)], 1))
@@ -54,7 +54,7 @@ class Policy(nn.Module):
         return torch.cat([h[:, :1], a[:, :, 0], a[:, :, 1]], 1), h[:, 1]
 
 
-# 组合特征和有界动作偏置的共同公式空间。只接收算子编号与有限系数。
+# Candidate indices refer to the ordered vehicle and station feature lists below.
 def features(v, s, spec):
     on, q, h, p = v.T
     ok = (q > 0) & (on > 0)
@@ -120,6 +120,7 @@ def run(m, model, spec, rng=None, path=None):
                 z = out[:29].copy()
                 if rng is not None:
                     z += std * rng.standard_normal(29)
+            # PPO scores the sampled action z. Only the simulator receives the bias.
             mask, c = env.step(k, z if full else z + bias, full)
             cost.append(c)
             if rng is not None:
@@ -145,7 +146,7 @@ def update(model, opt, batch, cost, scale, rng):
     v = out[:, 29]
     adv = np.empty_like(v)
     last = 0
-    # 月末终止，跨日延续；奖励由事件峰增量和实际离站欠充组成。
+    # Advantages carry across days and reset at the end of the month.
     for i in reversed(range(len(v))):
         last = (
             reward[i]
@@ -163,7 +164,7 @@ def update(model, opt, batch, cost, scale, rng):
         [x, z, mask, out[:, :29], adv + v, (adv - adv.mean()) / (adv.std() + 1e-7)],
     )
 
-    # 新旧对数概率复用同一执行掩码；熵也忽略未触发的命令。
+    # Use the same active actions for both log probabilities and the entropy bonus.
     def logp(m, i):
         return (
             (-0.5 * ((z[i] - m) * (-model.ls).exp()).square() - model.ls) * mask[i]
@@ -224,14 +225,14 @@ def train(folder, months, seed, spec, scale, updates=8):
 
 
 def bias(v, s, spec):
-    # 与阶段41使用相同的需求参考和预算限幅，归一化电量先恢复到kWh。
+    # Recover kWh from normalized demand before computing the reference in kW.
     x, b = features(v, s, "B")
     on, q, h, p = v.T
     ref = np.clip(120 * q / (0.95 * np.maximum(h, 1 / 3600)), 0, 120) * (on > 0)
     rho = np.clip(ref.sum() / (120 * max(1, (ref > 0).sum())), 0.05, 0.95)
     b[0] = np.clip(np.log(rho / (1 - rho)), -2, 2)
     b[1:15] = np.log1p(ref)
-    # 候选只提供偏置，绝不改变网络输入。三项依次为预算、分配、新车。
+    # Keep the reference observations and transfer only the three action biases.
     _, extra = features(v, s, dict(v=[0, 1, 2, 3], s=[0, 1, 2, 3], bias=spec["bias"]))
     return x, b + np.repeat(spec["weights"], [1, 14, 14]) * extra
 

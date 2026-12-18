@@ -9,6 +9,7 @@ def prompt(diagnostics, previous, count):
     result = (
         template + "\n1—2月纯PPO诊断：" + json.dumps(diagnostics, ensure_ascii=False)
     )
+    # Only the feedback branch receives earlier screening results.
     if previous:
         result += (
             "\n三月A组峰值、欠充均值及历轮候选汇总，针对失败场景改进："
@@ -36,6 +37,7 @@ def validate(items):
             for i, c in item["bias"]
         ):
             raise ValueError("bias")
+        # Feature order is irrelevant for duplicates, but each bias has a fixed role.
         sig = (
             tuple(sorted(item["v"])),
             tuple(sorted(item["s"])),

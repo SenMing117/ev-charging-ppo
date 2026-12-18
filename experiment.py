@@ -29,6 +29,7 @@ def load(path, history, fit):
     for a, _, _ in rows:
         counts[int(a // 86400), int(a // 900) % 96] += 1
     forecast = []
+    # Forecast from completed training days. Evaluation leaves history frozen.
     for day in counts:
         forecast.extend(np.mean(history, 0) if history else np.zeros(96))
         if fit:
@@ -43,10 +44,12 @@ def paired(first, second, seed=411):
     diff = np.asarray(first) - np.asarray(second)
     n, days, _ = diff.shape
     rng = np.random.default_rng(seed)
+    # Resample paired runs and share circular seven-day blocks across runs.
     i = rng.integers(n, size=(5000, n, 1))
     j = (
         (rng.integers(days, size=(5000, (days + 6) // 7, 1)) + np.arange(7)) % days
     ).reshape(5000, 1, -1)[:, :, :days]
+    # Report the mean daily peak difference and cumulative shortfall difference.
     return diff.mean((0, 1)) * [1, days], np.percentile(
         diff[i, j].mean((1, 2)) * [1, days], [2.5, 97.5], axis=0
     )
@@ -59,6 +62,7 @@ def screen(scores, baseline):
 
     def key(name):
         gains = 1 - np.asarray(scores[name]) / ref
+        # Rank by the smaller relative gain, breaking ties by their sum.
         return min(gains), sum(gains)
 
     return max((name for name in scores if name != baseline), key=key)
@@ -118,6 +122,7 @@ def main():
         sets = {base: methods[base]}
         for group, items in config["rounds"].items():
             sets.update({group + str(j): v for j, v in enumerate(items)})
+        # Both searches start from the same first round.
         branches = [("shared", "single"), ("shared", "feedback")]
     else:
         base = "reference"
